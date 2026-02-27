@@ -1,0 +1,108 @@
+from flask import Flask
+from threading import Thread
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes
+import os
+
+TOKEN = os.getenv("8678693726:AAF-P0DfSduP1REM_mQ5Lw8neLRgJiLaGyo")
+
+app = Flask(__name__)
+
+# ===== EDIT TASKS HERE ANYTIME =====
+TASKS = [
+    {
+        "name": "Join Telegram Channel",
+        "type": "telegram",
+        "link": "https://t.me/airdrop_hotspot_official",
+        "username": "@airdrop_hotspot_official",
+        "reward": 0.02
+    },
+    {
+        "name": "Follow on X",
+        "type": "external",
+        "link": "http://x.com/WaqasCryptoHub",
+        "reward": 0.02
+    }
+]
+
+users = {}
+
+@app.route('/')
+def home():
+    return "<h2>Reward Bot Running</h2>"
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+    
+    if user_id not in users:
+        users[user_id] = {"balance": 0, "completed": []}
+
+    text = "🔥 Available Tasks:\n\n"
+    for i, task in enumerate(TASKS):
+        text += f"{i+1}. {task['name']} - ${task['reward']}\n"
+
+    text += "\nType /task 1 or /task 2 to open task"
+
+    await update.message.reply_text(text)
+
+async def task(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+    task_number = int(context.args[0]) - 1
+
+    if task_number >= len(TASKS):
+        await update.message.reply_text("Invalid task number.")
+        return
+
+    task = TASKS[task_number]
+
+    keyboard = [
+        [InlineKeyboardButton("Open Task", url=task["link"])],
+        [InlineKeyboardButton("Claim Reward", callback_data=f"claim_{task_number}")]
+    ]
+
+    await update.message.reply_text(
+        f"Complete this task:\n{task['name']}",
+        reply_markup=InlineKeyboardMarkup(keyboard)
+    )
+
+async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+
+    user_id = query.from_user.id
+    data = query.data
+
+    if data.startswith("claim_"):
+        task_number = int(data.split("_")[1])
+        task = TASKS[task_number]
+
+        # Telegram verification
+        if task["type"] == "telegram":
+            member = await context.bot.get_chat_member(task["username"], user_id)
+            if member.status not in ["member", "administrator", "creator"]:
+                await query.edit_message_text("Join the channel first ❌")
+                return
+
+        if task_number not in users[user_id]["completed"]:
+            users[user_id]["balance"] += task["reward"]
+            users[user_id]["completed"].append(task_number)
+
+            await query.edit_message_text(
+                f"Task Completed ✅\nBalance: ${users[user_id]['balance']}"
+            )
+        else:
+            await query.edit_message_text("You already completed this task.")
+
+def run_web():
+    app.run(host="0.0.0.0", port=10000)
+
+def run_bot():
+    bot = ApplicationBuilder().token(TOKEN).build()
+    bot.add_handler(CommandHandler("start", start))
+    bot.add_handler(CommandHandler("task", task))
+    bot.add_handler(telegram.ext.CallbackQueryHandler(button_handler))
+    bot.run_polling()
+
+if __name__ == "__main__":
+    Thread(target=run_web).start()
+    run_bot()
